@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------
+#  OpenWX T-Display S3 weather station - configuration
+#  Upload with PlatformIO: "Upload Filesystem Image"  (pio run -t uploadfs)
+#  Supported syntax: "section:" + indented "key: value", # comments,
+#  quoted strings, and [a, b, c] lists. Missing keys use built-in defaults.
+# ---------------------------------------------------------------
+
+location:
+  name: Berlin                  # shown on the display
+  latitude: 52.5200
+  longitude: 13.4050
+
+weather:
+  # Open-Meteo is free and needs no API key. http or https both work.
+  api_url: http://api.open-meteo.com/v1/forecast
+  units: metric               # metric (C, m/s)  |  imperial (F, mph)
+  pressure: msl               # msl (sea level, like weather reports) | surface
+  update_interval_s: 300      # how often to fetch current weather
+  retry_interval_s: 30        # retry delay after a failed request
+  history_hours: 24           # hours shown in the temperature bar graph (6..24)
+
+time:
+  # POSIX TZ string - handles summer/winter time automatically.
+  # Germany: CET-1CEST,M3.5.0,M10.5.0/3   UTC: UTC0
+  timezone: CET-1CEST,M3.5.0,M10.5.0/3
+  ntp_server: pool.ntp.org
+
+display:
+  rotation: 1                 # 1 = USB right, 3 = USB left
+  brightness: 130             # 0..255 at start-up
+  brightness_levels: [20, 60, 130, 200, 255]   # cycled with KEY (hold 2 s)
+  night_brightness: 15        # used between night_from and night_to
+  night_from: 22              # hour (0-23); set night_from = night_to to disable
+  night_to: 6
+  fps: 30                     # screen refresh rate (ticker speed)
+  weather_screens: [2, 3, 4]  # extra weather screens: 2 = data tiles, 3 = temp + humidity graphs, 4 = pressure + wind graphs
+  info_screen: true           # system info page (after the radiosonde page)
+  boot_screen: true           # boot / logo screen as last page (after system info)
+  toggle_s: 5                 # radiosonde page: seconds per sonde (KEY held 5 s: 5 <-> 10)
+
+wifi:
+  hostname: openwx-station
+  ap_name: OpenWXS3           # access point name for the WiFi setup portal
+  ap_password: ""             # min. 8 characters, or empty for an open AP
+  portal_timeout_s: 180
+
+sonde:
+  # Radiosonde page on the display + monitor page in the web panel
+  enabled: false
+  update_interval_s: 10       # poll interval per receiver
+  max_age_s: 600              # older sondes move to "recently received"
+
+# Receivers: up to 10 sections rx1: .. rx10: (easiest: add them in the web panel)
+#   source: openwxsdr | openwxttgo | openwxdeck
+#   port 0 = default (OpenWXSDR 5000, OpenWXTTGO / OpenWXDeck 80)
+#   name empty = read the station name / callsign from the receiver
+# rx1:
+#   enabled: true
+#   source: openwxsdr
+#   host: 192.168.1.50
+#   port: 0
+#   name: ""
+#   user: ""
+#   password: ""
+
+web:
+  enabled: true               # configuration web page at http://<ip>/ or http://<hostname>.local/
+  user: admin
+  password: ""                # empty = no login required

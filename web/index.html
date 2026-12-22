@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenWX Weather Station</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* OpenWX corporate identity - same palette and components as OpenWXDeck / OpenWXSDR */
+:root{--owx:#4DA6FF;--blue:#3f84dd;--wx:#F0F0F0;--text:#212529;--muted:#6c757d;--line:#f1f3f5;--border:#dee2e6;--bg:#eef1f5;--ok:#28a745;--warn:#ffc107;--err:#dc3545}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;color:var(--text);background:var(--bg)}
+svg.i{width:1em;height:1em;fill:currentColor;flex:none;vertical-align:-.125em}
+a{color:var(--blue)}
+/* navbar */
+.owx-navbar{position:fixed;top:0;left:0;right:0;z-index:1000;background:#222;box-shadow:0 2px 8px rgba(0,0,0,.1);padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;min-height:62px}
+.navbar-brand{font-size:24px;font-weight:700;display:inline-flex;align-items:center;gap:2px;text-decoration:none;white-space:nowrap}
+.openwx-open{color:var(--owx);font-weight:700}.openwx-wx{color:var(--wx);font-weight:700}
+.openwx-mark{color:var(--owx);display:inline-flex;align-items:center;padding:0 5px}
+.openwx-mark svg{width:.95em;height:.8em}
+.navbar-btns{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.navbar-text-owx{color:rgba(255,255,255,.45);font-size:14px;white-space:nowrap}
+.btn-owx{background:transparent;border:1px solid #6c757d;color:#6c757d;border-radius:4px;padding:5px 10px;font:inherit;font-size:14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;transition:color .15s,background-color .15s}
+.btn-owx-info{color:#0dcaf0;border-color:#0dcaf0}.btn-owx-info:hover,.owx-dd.open .btn-owx-info{color:#000;background:#0dcaf0}
+.menu-btn-green{color:#9ef59c;border-color:#9ef59c}.menu-btn-green:hover,.owx-dd.open .menu-btn-green{color:#122212;background:#9ef59c}
+.about-btn-orange{color:#ffbf69;border-color:#ffbf69}.about-btn-orange:hover{color:#2a1c05;background:#ffbf69}
+.caret{border-top:5px solid currentColor;border-left:4px solid transparent;border-right:4px solid transparent;display:inline-block;margin-left:2px}
+.owx-dd{position:relative}
+.owx-dd-menu{display:none;position:absolute;left:0;top:calc(100% + 6px);min-width:200px;background:#fff;border:1px solid #d6dae0;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.22);padding:6px 0;z-index:1400}
+.owx-dd.open .owx-dd-menu{display:block}
+.owx-dd-menu a{display:flex;align-items:center;gap:9px;padding:8px 18px;color:#333;text-decoration:none;font-size:14px;white-space:nowrap;cursor:pointer}
+.owx-dd-menu a:hover,.owx-dd-menu a.cur{background:#eef4fb;color:#1b62b3}
+.owx-dd-menu a svg.i{color:var(--blue);font-size:14px}
+.owx-dd-sep{height:1px;background:var(--border);margin:5px 0}
+.view{padding-top:62px}
+/* shared cards */
+.card{background:#fff;border-radius:8px;border:1px solid #e3e7ec;box-shadow:0 1px 3px rgba(0,0,0,.05);padding:16px 18px}
+.card h2{font-size:14px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:#495057;margin:0 0 12px;padding-bottom:8px;border-bottom:2px solid var(--owx);display:flex;align-items:center;gap:8px}
+.card h2 svg.i{color:var(--blue)}
+.hint{font-size:11.5px;color:var(--muted);margin-top:4px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;font-size:13.5px}
+.kv dt{color:var(--muted)}.kv dd{font-weight:600;word-break:break-word}
+.stat-card{position:relative;text-align:center;padding:15px;background:#f8f9fa;border-radius:8px;border:1px solid #e9ecef}
+.stat-value{font-size:28px;font-weight:700;color:var(--blue);line-height:1.05;font-variant-numeric:tabular-nums}
+.stat-value.small-font{font-size:16px;line-height:1.3;word-break:break-word}
+.stat-value.green{color:#0d8a72}
+.stat-label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-top:8px}
+.btn{border:1px solid var(--border);background:#fff;color:var(--text);border-radius:6px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;text-decoration:none}
+.btn:hover{background:#f1f3f5}
+.btn-primary{background:var(--blue);border-color:var(--blue);color:#fff}.btn-primary:hover{background:#2f6fd0}
+.btn-danger{color:#b02a37;border-color:#f0c2c7}.btn-danger:hover{background:#fdf2f3}
+.btn-sm{padding:4px 10px;font-size:12.5px}
+.ind{width:9px;height:9px;border-radius:50%;background:#adb5bd;display:inline-block;flex:none}
+.ind.ok{background:var(--ok)}.ind.warn{background:var(--warn)}.ind.err{background:var(--err)}
+/* ---------- weather view ---------- */
+.wx-wrap{max-width:1180px;margin:0 auto;padding:22px 18px 30px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.wx-hero{grid-column:span 3;display:flex;gap:26px;align-items:center;flex-wrap:wrap;background:linear-gradient(135deg,#0f1a2b 0%,#1b2b44 55%,#2a3f63 100%);color:#fff;border:none;padding:26px 30px;transition:background .6s}
+.wx-hero.day{background:linear-gradient(135deg,#1c5fa8 0%,#3f84dd 55%,#78b6f2 100%)}
+.wx-hero.day .wx-meta,.wx-hero.day .wx-sun{color:rgba(255,255,255,.9)}.wx-hero.day .wx-cond,.wx-hero.day .wx-temp small{color:#fff}
+.wx-icon{font-size:92px;line-height:1;filter:drop-shadow(0 4px 10px rgba(0,0,0,.35));position:relative;width:110px;height:110px;display:flex;align-items:center;justify-content:center}
+.wx-icon svg{width:100px;height:100px}
+.wx-icon .cloud{position:absolute;right:-10px;bottom:-4px;font-size:58px}
+.wx-sun{font-size:13.5px;color:#d7e6f7;margin-top:2px}
+.moon-card .moon-row{display:flex;align-items:center;gap:14px;justify-content:center}
+.moon-card svg{width:58px;height:58px;flex:none}
+.moon-card .mn{font-size:16px;font-weight:700;color:var(--text);text-align:left}
+.moon-card .mi{font-size:12.5px;color:var(--muted);text-align:left;margin-top:2px}
+.wx-graphs{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.wx-graphs .card h2{justify-content:space-between}
+.wx-graphs .card h2 .now{font-size:15px;color:var(--text);text-transform:none;letter-spacing:0}
+.gsvg{width:100%;height:170px;display:block}
+.gfoot{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
+.wx-temp{font-size:92px;font-weight:300;line-height:1;letter-spacing:-2px;font-variant-numeric:tabular-nums}
+.wx-temp small{font-size:34px;font-weight:400;vertical-align:top;margin-left:4px;color:#cfe3ff}
+.wx-cond{font-size:22px;color:#cfe3ff;margin-top:6px}
+.wx-meta{margin-left:auto;text-align:right;font-size:14px;color:#b9c7d8;line-height:1.7}
+.wx-meta b{color:#fff;font-weight:600}
+.wx-clock{font-size:42px;font-weight:300;color:#fff;font-variant-numeric:tabular-nums;letter-spacing:1px}
+.wx-side{display:flex;flex-direction:column;gap:16px}
+.wx-side .stat-card{flex:1;display:flex;flex-direction:column;justify-content:center;background:#fff;border-color:#e3e7ec}
+.wx-tiles{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.wx-tiles .stat-card{background:#fff;border-color:#e3e7ec;padding:20px}
+.wx-tiles .stat-value{font-size:34px}
+.wx-tiles .stat-value small{font-size:16px;color:var(--muted);font-weight:600;margin-left:3px}
+.wx-chart{grid-column:1/-1}
+#wxChart{width:100%;height:250px;display:block}
+.wx-foot{grid-column:1/-1;text-align:center;font-size:12px;color:var(--muted)}
+/* ---------- radiosonde view (map + sidebar like OpenWXDeck) ---------- */
+#view-radiosonde .content-wrap{position:fixed;top:62px;left:0;right:0;bottom:0;display:flex;overflow:hidden}
+.map-pane{position:relative;flex:1;min-width:0;background:#dfe6ec}
+#map{position:absolute;inset:0}
+.owx-mapbtn{display:flex!important;align-items:center;justify-content:center;cursor:pointer}.owx-mapbtn svg{width:15px;height:15px;fill:#333}
+.owx-nomap{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px;color:#495057}
+.owx-nomap h3{margin-bottom:8px}
+.owx-sidebar{width:400px;flex:0 0 400px;height:100%;overflow-y:auto;background:#fff;border-left:1px solid var(--border);box-shadow:-2px 0 8px rgba(0,0,0,.05)}
+.section-header{background:#f8f9fa;padding:12px 20px;border-bottom:1px solid var(--border);border-top:1px solid var(--border);font-weight:600;font-size:14px;text-transform:uppercase;letter-spacing:.5px;color:#495057;display:flex;align-items:center;gap:8px}
+.section-header svg.i{color:var(--blue);font-size:15px}
+.section-header .cnt{margin-left:auto;font-size:12px;color:var(--muted);text-transform:none;letter-spacing:0;font-weight:600}
+.stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:15px;padding:20px}
+.sonde-list{padding:10px 20px 16px}
+.sonde-card{background:#fff;border:1px solid var(--border);border-radius:8px;padding:14px 15px;margin-bottom:10px;cursor:pointer;transition:box-shadow .2s,border-color .2s}
+.sonde-card:hover{box-shadow:0 4px 12px rgba(0,0,0,.08);border-color:var(--blue)}
+.sonde-card.fresh{background:#d4edda;border-color:#c3e6cb}
+.sonde-card.recent{background:#fafbfc;padding:10px 14px}
+.sonde-header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+.sonde-card.recent .sonde-header{margin-bottom:6px}
+.sonde-serial{font-weight:600;font-size:16px}
+.sonde-meta{font-size:.72em;color:#999;white-space:nowrap;margin-left:6px;font-weight:400}
+.sonde-type{display:inline-block;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:600;background:var(--blue);color:#fff;white-space:nowrap}
+.sonde-data{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 8px;font-size:12.5px}
+.data-item{color:var(--muted);display:flex;align-items:center;gap:5px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.data-item.wide{grid-column:1/-1}.data-item.half{grid-column:span 2}
+.data-item svg.i{color:var(--blue);font-size:13px}
+.data-value{font-weight:600;color:var(--text)}
+.sonde-gateway{margin-top:10px;padding-top:9px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sonde-gateway svg.i{color:var(--blue)}
+.gw-name{font-weight:600;color:#0d8a72}
+.no-sondes{text-align:center;padding:24px 20px;color:var(--muted);font-size:14px}
+.health-status{padding:6px 20px 16px}
+.hrx{border-bottom:1px solid var(--line);padding:10px 0}
+.hrx:last-child{border-bottom:none}
+.hrx-head{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600}
+.hrx-head .st{margin-left:auto;font-weight:600;font-size:12.5px}
+.hrx-items{display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;margin-top:6px;padding-left:17px}
+.health-item{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12.5px;padding:2px 0}
+.health-label{color:#495057;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.health-value{font-weight:600;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.rx-device{padding:10px 20px 20px}
+.rx-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.rx-table th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;padding:0 6px 5px 0;border-bottom:1px solid var(--border)}
+.rx-table td{padding:7px 6px 7px 0;vertical-align:top;border-bottom:1px solid var(--line)}
+.rx-table td:last-child,.rx-table th:last-child{text-align:right;padding-right:0}
+.rx-table .sub{display:block;color:var(--muted);font-size:11.5px;font-weight:400;margin-top:2px}
+.rx-dev{font-weight:600;display:flex;align-items:center;gap:6px}
+.owx-status-badge{position:absolute;top:12px;left:56px;z-index:500;background:#fff;border-radius:14px;padding:4px 12px;font-size:12.5px;font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.15);color:#6c757d}
+.owx-status-badge.ok{color:var(--ok)}.owx-status-badge.warn{color:#c2660a}
+.sonde-pop{font-size:12.5px;line-height:1.5}
+.sonde-pop b{font-size:14px}
+/* ---------- settings view ---------- */
+.set-wrap{max-width:1180px;margin:0 auto;padding:20px 18px 30px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:start}
+.set-wrap .full{grid-column:1/-1}
+label{display:block;font-size:12px;color:var(--muted);margin:9px 0 3px}
+input,select,textarea{width:100%;padding:7px 9px;border:1px solid #cbd5e0;border-radius:5px;font:inherit;font-size:14px;background:#fff;color:var(--text)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--owx);box-shadow:0 0 0 2px rgba(77,166,255,.25)}
+input[type=checkbox]{width:auto}
+input[type=range]{padding:0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.wxs{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px}.wxs label{display:flex;gap:6px;align-items:center;margin:3px 0;color:var(--text);font-size:13px}
+.stat{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:13.5px}
+.stat b{color:var(--muted);font-weight:normal}
+.big{font-size:32px;font-weight:700;color:var(--text)}
+#results button{display:block;width:100%;text-align:left;margin-top:4px;background:#f7fafc;border:1px solid var(--line);border-radius:4px;padding:6px 8px;cursor:pointer;font:inherit;font-size:13px}
+#results button:hover{border-color:var(--owx)}
+.rxl{border:1px solid var(--border);border-radius:6px;margin-top:8px}
+.rxl-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);font-size:13px}
+.rxl-item:last-child{border-bottom:none}
+.rxl-item .nm{font-weight:600}
+.rxl-item .sub{color:var(--muted);font-size:11.5px}
+.rxl-item .acts{margin-left:auto;display:flex;gap:6px}
+.rxl-empty{padding:12px;color:var(--muted);font-size:13px;text-align:center}
+.save-bar{position:sticky;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid var(--border);padding:12px 18px;display:flex;align-items:center;gap:14px;justify-content:center;z-index:50;backdrop-filter:blur(4px)}
+/* modal + toast */
+.owx-modal{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;padding:20px}
+.owx-modal-back{position:absolute;inset:0;background:rgba(0,0,0,.5)}
+.owx-modal-box{position:relative;background:#fff;border-radius:10px;box-shadow:0 18px 50px rgba(0,0,0,.35);width:100%;max-width:620px;max-height:88vh;display:flex;flex-direction:column}
+.owx-modal-box.wide{max-width:900px}
+.owx-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border)}
+.owx-modal-head h3{font-size:17px;font-weight:600;display:flex;align-items:center;gap:8px}
+.owx-modal-head h3 svg.i{color:var(--blue)}
+.owx-modal-x{background:none;border:none;cursor:pointer;font-size:26px;line-height:1;color:var(--muted);padding:0 4px}
+.owx-modal-body{padding:18px 20px;overflow-y:auto;font-size:14px}
+.owx-modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:1px solid var(--border);background:#f8f9fa;border-radius:0 0 10px 10px}
+.owx-modal-foot .note{margin-right:auto;color:var(--muted);font-size:12.5px}
+#yamlText{font-family:Consolas,Menlo,monospace;font-size:12.5px;min-height:52vh;white-space:pre}
+.about-logo{background:#222;border-radius:8px;padding:22px;text-align:center;margin-bottom:18px}
+.about-logo .navbar-brand{font-size:34px}
+.about-logo .tag{color:rgba(255,255,255,.55);font-size:13px;margin-top:6px}
+.owx-toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:6px;z-index:3000;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.owx-toast.err{background:#b02a37}
+@media (max-width:1000px){.wx-graphs{grid-template-columns:1fr}.set-wrap{grid-template-columns:1fr 1fr}.wx-wrap{grid-template-columns:1fr 1fr}.wx-hero{grid-column:1/-1}.wx-side{grid-column:1/-1;flex-direction:row}.wx-tiles{grid-template-columns:1fr 1fr}}
+@media (max-width:760px){.set-wrap,.wx-wrap{grid-template-columns:1fr}.wx-meta{margin-left:0;text-align:left}.wx-temp,.wx-icon{font-size:70px}
+ #view-radiosonde .content-wrap{position:static;flex-direction:column;overflow:visible}.map-pane{height:52vh;flex:none}.owx-sidebar{width:100%;flex:none;height:auto;border-left:none}
+ .navbar-text-owx{display:none}
+ .owx-navbar{position:sticky;padding:10px 14px}.view{padding-top:0}.navbar-brand{font-size:21px}}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+<symbol id="ic-chart" viewBox="0 0 16 16"><path d="M0 0h1.5v14.5H16V16H0V0Zm15.3 2.6-4.6 5.6-3-2.6-4 4.8-1.1-1 5-6 3 2.7 4.5-5.5 1.2 1Z"/></symbol>
+<symbol id="ic-rss" viewBox="0 0 16 16"><path d="M2 13.5a1.7 1.7 0 1 0 3.4 0 1.7 1.7 0 0 0-3.4 0ZM2 6.5V9c3.3 0 6 2.7 6 6h2.5C10.5 10.3 6.7 6.5 2 6.5ZM2 1v2.5c6.4 0 11.5 5.1 11.5 11.5H16C16 7.3 9.7 1 2 1Z"/></symbol>
+<symbol id="ic-history" viewBox="0 0 16 16"><path d="M8 1a7 7 0 1 0 6.9 8.2l-1.6-.3A5.4 5.4 0 1 1 8 2.6c1.6 0 3 .7 4 1.8L9.5 6.9H15V1.4l-1.9 1.9A7 7 0 0 0 8 1Zm-.8 3.2v4.3l3.6 2.1.8-1.3-2.8-1.7V4.2H7.2Z"/></symbol>
+<symbol id="ic-heart" viewBox="0 0 16 16"><path d="M8 14.5 6.9 13.5C2.9 9.9.3 7.5.3 4.6.3 2.4 2 .8 4.1.8c1.2 0 2.4.6 3.1 1.5l.8 1 .8-1A4 4 0 0 1 11.9.8c2.1 0 3.8 1.6 3.8 3.8 0 2.9-2.6 5.3-6.6 8.9L8 14.5Z"/></symbol>
+<symbol id="ic-down" viewBox="0 0 16 16"><path d="M7 1h2v9.6l3.3-3.3 1.4 1.4L8 14.4 2.3 8.7l1.4-1.4L7 10.6V1Z"/></symbol>
+<symbol id="ic-up" viewBox="0 0 16 16"><path d="M9 15H7V5.4L3.7 8.7 2.3 7.3 8 1.6l5.7 5.7-1.4 1.4L9 5.4V15Z"/></symbol>
+<symbol id="ic-pin" viewBox="0 0 16 16"><path d="M8 0a5 5 0 0 0-5 5c0 4.1 4.4 10.4 4.6 10.7a.5.5 0 0 0 .8 0C8.6 15.4 13 9.1 13 5a5 5 0 0 0-5-5Zm0 7.5A2.5 2.5 0 1 1 8 2.5a2.5 2.5 0 0 1 0 5Z"/></symbol>
+<symbol id="ic-clock" viewBox="0 0 16 16"><path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0Zm0 14.4A6.4 6.4 0 1 1 8 1.6a6.4 6.4 0 0 1 0 12.8ZM8.8 4H7.2v4.8l3.8 2.3.8-1.3-3-1.8V4Z"/></symbol>
+<symbol id="ic-server" viewBox="0 0 16 16"><path d="M1 1h14v5H1V1Zm1.6 1.6v1.8h1.8V2.6H2.6ZM1 10h14v5H1v-5Zm1.6 1.6v1.8h1.8v-1.8H2.6Z"/></symbol>
+<symbol id="ic-cog" viewBox="0 0 16 16"><path d="M8 5.1a2.9 2.9 0 1 0 0 5.8 2.9 2.9 0 0 0 0-5.8Zm6.9 4.3 1.5 1.2-1.5 2.6-1.8-.6a6.6 6.6 0 0 1-1.7 1l-.4 1.9H6.9l-.4-1.9a6.6 6.6 0 0 1-1.7-1l-1.8.6L1.6 10.6l1.5-1.2a6.7 6.7 0 0 1 0-2L1.6 6.2l1.4-2.6 1.8.6a6.6 6.6 0 0 1 1.7-1L6.9.3h3.1l.4 1.9c.6.2 1.2.6 1.7 1l1.8-.6 1.5 2.6-1.5 1.2a6.7 6.7 0 0 1 0 2Z"/></symbol>
+<symbol id="ic-sliders" viewBox="0 0 16 16"><path d="M0 2.4h7.2v1.6H0V2.4Zm10.4 0H16v1.6h-5.6V2.4ZM8 .8a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8ZM0 12h5.6v1.6H0V12Zm8.8 0H16v1.6H8.8V12ZM7.2 10.4a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8Z"/></symbol>
+<symbol id="ic-gauge" viewBox="0 0 16 16"><path d="M8 1.6A7.2 7.2 0 0 0 1.6 12.3l1.5-.9a5.5 5.5 0 1 1 9.8 0l1.5.9A7.2 7.2 0 0 0 8 1.6Zm3.3 3.1L8.1 9.2a1.2 1.2 0 1 0 1.1 1.2l2.1-5.7ZM2 13.3h12v1.5H2v-1.5Z"/></symbol>
+<symbol id="ic-file" viewBox="0 0 16 16"><path d="M9.3 0H3.2A1.6 1.6 0 0 0 1.6 1.6v12.8A1.6 1.6 0 0 0 3.2 16h9.6a1.6 1.6 0 0 0 1.6-1.6V4.8L9.3 0Zm-.1 5.5V1.5l3.9 4h-3.9ZM4.4 8h7.2v1.5H4.4V8Zm0 3.2h7.2v1.5H4.4v-1.5Z"/></symbol>
+<symbol id="ic-info" viewBox="0 0 16 16"><path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0Zm.9 12.4H7.1V6.9h1.8v5.5Zm0-6.9H7.1V3.6h1.8v1.9Z"/></symbol>
+<symbol id="ic-pulse" viewBox="0 0 16 16"><path d="M6.1 0 4 8.2 2.9 5.6H0v1.6h1.8l2.4 5.6L6.4 4.3l2.3 9.3 2.1-6.4H16V5.6h-6.6l-1 3.1L6.1 0Z"/></symbol>
+<symbol id="ic-list" viewBox="0 0 16 16"><path d="M0 1.6h3.2v3.2H0V1.6Zm4.8.6H16v2H4.8v-2ZM0 6.4h3.2v3.2H0V6.4Zm4.8.6H16v2H4.8V7ZM0 11.2h3.2v3.2H0v-3.2Zm4.8.6H16v2H4.8v-2Z"/></symbol>
+<symbol id="ic-globe" viewBox="0 0 16 16"><path d="M8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0Zm5.9 7.2h-2.5a12 12 0 0 0-1.1-5 6.4 6.4 0 0 1 3.6 5ZM8 1.7c.8 1 1.6 3 1.8 5.5H6.2C6.4 4.7 7.2 2.7 8 1.7Zm-2.3.5a12 12 0 0 0-1.1 5H2.1a6.4 6.4 0 0 1 3.6-5ZM2.1 8.8h2.5a12 12 0 0 0 1.1 5 6.4 6.4 0 0 1-3.6-5ZM8 14.3c-.8-1-1.6-3-1.8-5.5h3.6c-.2 2.5-1 4.5-1.8 5.5Zm2.3-.5a12 12 0 0 0 1.1-5h2.5a6.4 6.4 0 0 1-3.6 5Z"/></symbol>
+<symbol id="ic-power" viewBox="0 0 16 16"><path d="M7.2 0h1.6v7.7H7.2V0ZM3.6 2.2l1 1.3a5.4 5.4 0 1 0 6.8 0l1-1.3a7 7 0 1 1-8.8 0Z"/></symbol>
+<symbol id="ic-refresh" viewBox="0 0 16 16"><path d="M8 1.5a6.5 6.5 0 0 1 5.6 3.2V2h1.6v5.4H9.8V5.8h2.6A4.9 4.9 0 1 0 12.9 9h1.6A6.5 6.5 0 1 1 8 1.5Z"/></symbol>
+<symbol id="ic-sun" viewBox="0 0 16 16"><path d="M8 4.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2ZM7.2 0h1.6v2.4H7.2V0Zm0 13.6h1.6V16H7.2v-2.4ZM0 7.2h2.4v1.6H0V7.2Zm13.6 0H16v1.6h-2.4V7.2ZM2.1 3.2l1.1-1.1 1.7 1.7-1.1 1.1-1.7-1.7Zm9 9 1.1-1.1 1.7 1.7-1.1 1.1-1.7-1.7Zm1.7-10.1 1.1 1.1-1.7 1.7-1.1-1.1 1.7-1.7Zm-9 9 1.1 1.1-1.7 1.7-1.1-1.1 1.7-1.7Z"/></symbol>
+<symbol id="ic-balloon" viewBox="0 0 16 16"><path d="M8 0C5 0 2.8 2.4 2.8 5.3c0 3 2.6 5.6 4.4 6.3L6.6 13h2.8l-.6-1.4c1.8-.7 4.4-3.3 4.4-6.3C13.2 2.4 11 0 8 0Zm-1 14h2v2H7v-2Z"/></symbol>
+<symbol id="ic-temp" viewBox="0 0 16 16"><path d="M6.4 1.6a1.6 1.6 0 0 1 3.2 0v7.3a3.6 3.6 0 1 1-3.2 0V1.6ZM8 10.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2Z"/></symbol>
+<symbol id="ic-drop" viewBox="0 0 16 16"><path d="M8 0S2.4 6.3 2.4 10a5.6 5.6 0 0 0 11.2 0C13.6 6.3 8 0 8 0Z"/></symbol>
+<symbol id="ic-wind" viewBox="0 0 16 16"><path d="M0 5.6h10.4a2 2 0 1 0-2-2H6.8A3.6 3.6 0 1 1 10.4 7.2H0V5.6Zm0 3.2h13.2a2.8 2.8 0 1 1-2.8 2.8H12a1.2 1.2 0 1 0 1.2-1.2H0V8.8Z"/></symbol>
+<symbol id="ic-display" viewBox="0 0 16 16"><path d="M0 2.4A1.6 1.6 0 0 1 1.6.8h12.8A1.6 1.6 0 0 1 16 2.4v8.8a1.6 1.6 0 0 1-1.6 1.6H9.6v1.6h2.4V16H4v-1.6h2.4v-1.6H1.6A1.6 1.6 0 0 1 0 11.2V2.4Zm1.6 0v8.8h12.8V2.4H1.6Z"/></symbol>
+<symbol id="ic-home" viewBox="0 0 16 16"><path d="M8 .9 0 8.1l1.1 1.2L2.5 8v6.6h4.2v-4.2h2.6v4.2h4.2V8l1.4 1.3L16 8.1 8 .9Z"/></symbol>
+<symbol id="ic-plus" viewBox="0 0 16 16"><path d="M7.2 1h1.6v6.2H15v1.6H8.8V15H7.2V8.8H1V7.2h6.2V1Z"/></symbol>
+</svg>
+
+<nav class="owx-navbar">
+ <a class="navbar-brand" href="#weather">
+  <span class="openwx-open">Open</span><span class="openwx-wx">WX</span>
+  <span class="openwx-mark"><svg viewBox="0 0 26 22"><g fill="none" stroke="#4DA6FF" stroke-width="2.8" stroke-linecap="round"><path d="M2 8a16 16 0 0 1 22 0"/><path d="M6 12a10 10 0 0 1 14 0"/><path d="M9.8 15.8a4.5 4.5 0 0 1 6.4 0"/></g><circle cx="13" cy="19.5" r="2.1" fill="#4DA6FF"/></svg></span>
+  <span class="openwx-open">Station</span>
+ </a>
+ <div class="navbar-btns">
+  <div class="owx-dd">
+   <button class="btn-owx menu-btn-green" type="button"><svg class="i"><use href="#ic-cog"/></svg> Menu <span class="caret"></span></button>
+   <div class="owx-dd-menu">
+    <a data-go="weather"><svg class="i"><use href="#ic-sun"/></svg>Weather</a>
+    <a data-go="radiosonde"><svg class="i"><use href="#ic-rss"/></svg>Radiosonde</a>
+   </div>
+  </div>
+  <div class="owx-dd">
+   <button class="btn-owx btn-owx-info" type="button"><svg class="i"><use href="#ic-sliders"/></svg> System <span class="caret"></span></button>
+   <div class="owx-dd-menu">
+    <a data-go="settings"><svg class="i"><use href="#ic-cog"/></svg>Settings</a>
+    <a data-act="refresh"><svg class="i"><use href="#ic-refresh"/></svg>Refresh</a>
+    <a data-act="yaml"><svg class="i"><use href="#ic-file"/></svg>config.yaml</a>
+    <a data-act="screen"><svg class="i"><use href="#ic-display"/></svg>Device Screen</a>
+    <div class="owx-dd-sep"></div>
+    <a data-act="reboot"><svg class="i"><use href="#ic-power"/></svg>Reboot</a>
+   </div>
+  </div>
+  <button class="btn-owx about-btn-orange" type="button" data-act="about"><svg class="i"><use href="#ic-info"/></svg> About</button>
+  <span class="navbar-text-owx" id="navVersion">--</span>
+ </div>
+</nav>
+
+<!-- ================= WEATHER ================= -->
+<section class="view" id="view-weather">
+ <div class="wx-wrap">
+  <div class="card wx-hero">
+   <div class="wx-icon" id="wIcon">&#9925;</div>
+   <div>
+    <div class="wx-temp" id="wTemp">--<small id="wUnit">&deg;C</small></div>
+    <div class="wx-cond" id="wCond">--</div>
+   </div>
+   <div class="wx-meta">
+    <div class="wx-clock" id="wClock">--:--</div>
+    <div><svg class="i"><use href="#ic-pin"/></svg> <b id="wLoc">--</b></div>
+    <div id="wCoord">--</div>
+    <div class="wx-sun" id="wSunTimes"></div>
+    <div>Updated <b id="wUpd">--</b> &middot; next in <span id="wNext">--</span></div>
+   </div>
+  </div>
+  <div class="wx-side">
+   <div class="stat-card"><div class="stat-value" id="wMax">--</div><div class="stat-label">Max <span class="hlabel">24 h</span></div></div>
+   <div class="stat-card"><div class="stat-value" id="wMin" style="color:#0d8a72">--</div><div class="stat-label">Min <span class="hlabel">24 h</span></div></div>
+   <div class="stat-card moon-card"><div class="moon-row"><span id="wMoonSvg"></span><div><div class="mn" id="wMoonName">--</div><div class="mi" id="wMoonIll">--</div></div></div><div class="stat-label" id="wMoonNext">Moon</div></div>
+  </div>
+  <div class="wx-tiles">
+   <div class="stat-card"><div class="stat-value" id="wHum">--</div><div class="stat-label"><svg class="i"><use href="#ic-drop"/></svg> Humidity</div></div>
+   <div class="stat-card"><div class="stat-value" id="wPres">--</div><div class="stat-label"><svg class="i"><use href="#ic-gauge"/></svg> Pressure <span id="wPresT"></span></div></div>
+   <div class="stat-card"><div class="stat-value" id="wWind">--</div><div class="stat-label"><svg class="i"><use href="#ic-wind"/></svg> Wind</div></div>
+   <div class="stat-card"><div class="stat-value" id="wSonde" style="font-size:22px">--</div><div class="stat-label"><svg class="i"><use href="#ic-rss"/></svg> <a href="#radiosonde">Radiosondes</a></div></div>
+  </div>
+  <div class="card wx-chart">
+   <h2><svg class="i"><use href="#ic-temp"/></svg> Temperature &ndash; last <span class="hlabel">24 h</span></h2>
+   <svg id="wxChart" viewBox="0 0 1000 250"></svg>
+  </div>
+  <div class="wx-graphs">
+   <div class="card"><h2><span><svg class="i"><use href="#ic-drop"/></svg> Humidity</span><span class="now" id="gHumNow">--</span></h2><svg class="gsvg" id="gHum"></svg><div class="gfoot" id="gHumFoot"></div></div>
+   <div class="card"><h2><span><svg class="i"><use href="#ic-gauge"/></svg> Pressure</span><span class="now" id="gPresNow">--</span></h2><svg class="gsvg" id="gPres"></svg><div class="gfoot" id="gPresFoot"></div></div>
+   <div class="card"><h2><span><svg class="i"><use href="#ic-wind"/></svg> Wind</span><span class="now" id="gWindNow">--</span></h2><svg class="gsvg" id="gWind"></svg><div class="gfoot" id="gWindFoot"></div></div>
+  </div>
+  <div class="wx-foot">Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0) &middot; same values as on the device screen</div>
+ </div>
+</section>
+
+<!-- ================= RADIOSONDE ================= -->
+<section class="view" id="view-radiosonde" hidden>
+ <div class="content-wrap">
+  <div class="map-pane">
+   <div id="map"></div>
+   <div class="owx-status-badge" id="rsBadge">Connecting</div>
+   <div class="owx-nomap" id="noMap" hidden><h3>No map</h3><p>The map needs internet access in this browser (Leaflet + OpenStreetMap tiles). The sonde data on the right comes from the weather station and works without it.</p></div>
+  </div>
+  <div class="owx-sidebar">
+   <div class="section-header"><svg class="i"><use href="#ic-chart"/></svg> System Statistics</div>
+   <div class="stats-grid">
+    <div class="stat-card"><div class="stat-value" id="stActive">0</div><div class="stat-label">Active sondes</div></div>
+    <div class="stat-card"><div class="stat-value" id="stTotal">0</div><div class="stat-label">Sondes (24 h)</div></div>
+    <div class="stat-card"><div class="stat-value small-font green" id="stFreq">&ndash;</div><div class="stat-label">Frequencies</div></div>
+    <div class="stat-card"><div class="stat-value" id="stRx">0/0</div><div class="stat-label">Receivers online</div></div>
+   </div>
+   <div class="section-header"><svg class="i"><use href="#ic-rss"/></svg> Active Radiosondes <span class="cnt" id="cntActive"></span></div>
+   <div class="sonde-list" id="activeList"><div class="no-sondes">Waiting for a radiosonde&hellip;</div></div>
+   <div class="section-header"><svg class="i"><use href="#ic-history"/></svg> Recently Received <span class="cnt" id="cntRecent"></span></div>
+   <div class="sonde-list" id="recentList"><div class="no-sondes">Nothing yet</div></div>
+   <div class="section-header"><svg class="i"><use href="#ic-heart"/></svg> System Health</div>
+   <div class="health-status" id="healthList"></div>
+   <div class="section-header"><svg class="i"><use href="#ic-server"/></svg> Receiver Information</div>
+   <div class="rx-device" id="rxInfo"></div>
+  </div>
+ </div>
+</section>
+
+<!-- ================= SETTINGS ================= -->
+<section class="view" id="view-settings" hidden>
+<form id="f" onsubmit="saveSettings(event)">
+ <div class="set-wrap">
+  <!-- row 1: Now - Location - Weather -->
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-sun"/></svg> Now</h2>
+   <div class="big" id="s_temp">--</div>
+   <div class="stat" style="margin-top:8px">
+    <b>Location</b><span id="s_loc">-</span>
+    <b>Condition</b><span id="s_cond">-</span>
+    <b>Humidity</b><span id="s_hum">-</span>
+    <b>Pressure</b><span id="s_pres">-</span>
+    <b>Wind</b><span id="s_wind">-</span>
+    <b>Updated</b><span id="s_upd">-</span>
+   </div>
+  </div>
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-pin"/></svg> Location</h2>
+   <label>Find a place (Open-Meteo geocoding, from your browser)</label>
+   <div class="row" style="grid-template-columns:1fr auto"><input id="q" placeholder="e.g. Berlin" onkeydown="if(event.key=='Enter'){event.preventDefault();findPlace()}"><button type="button" class="btn btn-sm" onclick="findPlace()">Search</button></div>
+   <div id="results"></div>
+   <label>Name shown on the display</label><input name="location.name" maxlength="20">
+   <div class="row">
+    <div><label>Latitude</label><input name="location.latitude" type="number" step="0.0001" min="-90" max="90"></div>
+    <div><label>Longitude</label><input name="location.longitude" type="number" step="0.0001" min="-180" max="180"></div>
+   </div>
+  </div>
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-globe"/></svg> Weather</h2>
+   <label>Open-Meteo API URL</label><input name="weather.api_url">
+   <div class="row">
+    <div><label>Units</label><select name="weather.units"><option value="metric">Metric &deg;C m/s</option><option value="imperial">Imperial &deg;F mph</option></select></div>
+    <div><label>Pressure</label><select name="weather.pressure"><option value="msl">Sea level</option><option value="surface">Surface</option></select></div>
+   </div>
+   <div class="row">
+    <div><label>Update interval (s)</label><input name="weather.update_interval_s" type="number" min="60" max="86400"></div>
+    <div><label>Retry after error (s)</label><input name="weather.retry_interval_s" type="number" min="10" max="3600"></div>
+   </div>
+   <label>History graph (hours)</label><input name="weather.history_hours" type="number" min="6" max="24">
+  </div>
+  <!-- row 2: Radiosonde - Radiosonde receiver - Display -->
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-rss"/></svg> Radiosonde</h2>
+   <div id="so_off" class="hint">No receiver configured yet.</div>
+   <div id="so_on" hidden>
+    <div class="big" id="so_head" style="font-size:21px;line-height:1.25">--</div>
+    <div class="stat" style="margin-top:8px">
+     <b>Latest</b><span id="so_ser">-</span>
+     <b>Launch site</b><span id="so_site">-</span>
+     <b>Heard by</b><span id="so_gw">-</span>
+     <b>Age</b><span id="so_age">-</span>
+     <b>Active / 24 h</b><span id="so_cnt">-</span>
+     <b>Receivers</b><span id="so_rx">-</span>
+    </div>
+    <div class="hint" style="margin-top:8px"><a href="#radiosonde">Open the radiosonde monitor &rarr;</a></div>
+   </div>
+  </div>
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-server"/></svg> Radiosonde receiver</h2>
+   <div class="row">
+    <div><label>Radiosonde page</label><select name="sonde.enabled" onchange="renderRxList()"><option value="true">Enabled</option><option value="false">Disabled</option></select></div>
+    <div><label>Poll interval (s)</label><input name="sonde.update_interval_s" type="number" min="3" max="600"></div>
+   </div>
+   <label>Move to "recently received" after (s)</label><input name="sonde.max_age_s" type="number" min="30" max="86400">
+   <label>Receivers (max. 10)</label>
+   <div class="rxl" id="rxList"></div>
+   <div style="margin-top:8px;display:flex;gap:8px;align-items:center"><button type="button" class="btn btn-sm" id="rxAdd" onclick="editRx(-1)"><svg class="i"><use href="#ic-plus"/></svg> Add receiver</button><span class="hint" style="margin:0">Changes are kept when you press Save.</span></div>
+   <div id="rxHidden" hidden></div>
+  </div>
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-gauge"/></svg> Display</h2>
+   <div class="row">
+    <div><label>Rotation</label><select name="display.rotation"><option value="1">USB right</option><option value="3">USB left</option></select></div>
+    <div><label>Frames per second</label><input name="display.fps" type="number" min="5" max="60"></div>
+    <div><label>Toggle time (s)</label><input name="display.toggle_s" type="number" min="2" max="60" title="Radiosonde page: seconds per sonde. KEY held 5 s switches 5 / 10 s."></div>
+   </div>
+   <label>Brightness at start: <span id="bv"></span></label><input name="display.brightness" type="range" min="0" max="255" oninput="$('bv').textContent=this.value">
+   <label>Brightness levels (KEY hold 2 s)</label><input name="display.brightness_levels" placeholder="20, 60, 130, 200, 255">
+   <div class="row">
+    <div><label>Night brightness</label><input name="display.night_brightness" type="number" min="0" max="255"></div>
+    <div><label>Night from / to (h)</label><div class="row"><input name="display.night_from" type="number" min="0" max="23"><input name="display.night_to" type="number" min="0" max="23"></div></div>
+   </div>
+   <div class="hint">Same hour for "from" and "to" disables night dimming.</div>
+   <label>Screens on the display (KEY switches: weather, radiosonde, system info, boot screen)</label>
+   <div class="wxs">
+    <label><input type="checkbox" checked disabled> 1 Weather</label>
+    <label><input type="checkbox" class="wxsc" value="2" onchange="wxsSync()"> 2 Data tiles</label>
+    <label><input type="checkbox" class="wxsc" value="3" onchange="wxsSync()"> 3 Temp + humidity</label>
+    <label><input type="checkbox" class="wxsc" value="4" onchange="wxsSync()"> 4 Pressure + wind</label>
+    <label><input type="checkbox" id="infosc" onchange="wxsSync()"> System info</label>
+    <label><input type="checkbox" id="bootsc" onchange="wxsSync()"> Boot screen (last)</label>
+   </div>
+   <input type="hidden" name="display.weather_screens"><input type="hidden" name="display.boot_screen"><input type="hidden" name="display.info_screen">
+   <div class="hint">Toggle time = seconds per radiosonde before the next one slides in (summary +3 s).</div>
+  </div>
+  <!-- row 3: WiFi - Web access - Time -->
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-rss"/></svg> WiFi</h2>
+   <label>Hostname (http://&lt;hostname&gt;.local)</label><input name="wifi.hostname" pattern="[A-Za-z0-9\-]{1,32}">
+   <label>Setup portal name</label><input name="wifi.ap_name">
+   <label>Setup portal password <span id="appw"></span></label><input name="wifi.ap_password" type="password" minlength="8" placeholder="leave empty to keep" autocomplete="new-password">
+   <label>Portal timeout (s)</label><input name="wifi.portal_timeout_s" type="number" min="30" max="3600">
+   <div class="hint">WiFi network and password: hold BOOT for 3 s to open the setup portal.</div>
+  </div>
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-info"/></svg> Web access</h2>
+   <label>Web panel</label><select name="web.enabled"><option value="true">Enabled</option><option value="false">Disabled (re-enable via config.yaml upload)</option></select>
+   <label>User</label><input name="web.user" autocomplete="off">
+   <label>Password <span id="webpw"></span></label><input name="web.password" type="password" placeholder="leave empty to keep" autocomplete="new-password">
+   <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="web.password_clear"> remove password (no login)</label>
+  </div>
+  <div class="card">
+   <h2><svg class="i"><use href="#ic-clock"/></svg> Time</h2>
+   <label>Time zone (POSIX TZ)</label><input name="time.timezone" list="tzl">
+   <datalist id="tzl">
+    <option value="CET-1CEST,M3.5.0,M10.5.0/3">Central Europe (Berlin)</option>
+    <option value="GMT0BST,M3.5.0/1,M10.5.0">UK / Ireland</option>
+    <option value="EET-2EEST,M3.5.0/3,M10.5.0/4">Eastern Europe</option>
+    <option value="UTC0">UTC</option>
+    <option value="EST5EDT,M3.2.0,M11.1.0">US Eastern</option>
+    <option value="PST8PDT,M3.2.0,M11.1.0">US Pacific</option>
+   </datalist>
+   <div class="hint">Summer / winter time switches automatically.</div>
+   <label>NTP server</label><input name="time.ntp_server">
+  </div>
+  <!-- row 4: System -->
+  <div class="card full">
+   <h2><svg class="i"><use href="#ic-server"/></svg> System</h2>
+   <div class="stat" style="grid-template-columns:auto 1fr auto 1fr;gap:6px 18px">
+    <b>Firmware</b><span id="s_fw">-</span><b>Local time</b><span id="s_time">-</span>
+    <b>WiFi</b><span id="s_wifi">-</span><b>Uptime</b><span id="s_up">-</span>
+    <b>IP / Host</b><span id="s_ip">-</span><b>Status</b><span id="s_err">-</span>
+    <b>Battery</b><span id="s_bat">-</span><b>Memory</b><span id="s_mem">-</span>
+   </div>
+  </div>
+ </div>
+ <div class="save-bar"><button class="btn btn-primary" type="submit">Save settings</button><span class="hint" style="margin:0">Written to config.yaml and applied immediately &middot; hostname / web changes need a reboot</span></div>
+</form>
+</section>
+
+<div class="owx-modal" id="modal" hidden>
+ <div class="owx-modal-back" data-close="1"></div>
+ <div class="owx-modal-box" id="modalBox" role="dialog" aria-modal="true">
+  <div class="owx-modal-head"><h3 id="modalTitle">&nbsp;</h3><button type="button" class="owx-modal-x" data-close="1" aria-label="Close">&times;</button></div>
+  <div class="owx-modal-body" id="modalBody"></div>
+  <div class="owx-modal-foot" id="modalFoot"></div>
+ </div>
+</div>
+<div class="owx-toast" id="toast" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), F=$('f'), MAXRX=10;
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon=n=>'<svg class="i"><use href="#ic-'+n+'"/></svg>';
+const fx=(v,d,u)=>v==null||isNaN(v)?'--':Number(v).toFixed(d)+(u||'');
+const SRC={openwxsdr:'OpenWXSDR',openwxttgo:'OpenWXTTGO',openwxdeck:'OpenWXDeck'};
+let ST=null, RS=null, CFG=null, view='';
+
+function toast(t,err){const e=$('toast');e.textContent=t;e.className='owx-toast'+(err?' err':'');e.hidden=false;clearTimeout(e._t);e._t=setTimeout(()=>e.hidden=true,3200)}
+async function api(u,o){const r=await fetch(u,o);if(!r.ok&&r.status!=400)throw new Error('HTTP '+r.status);return r}
+function ago(s){if(s==null||s<0)return '?';if(s<120)return s+' s';if(s<7200)return Math.round(s/60)+' min';return Math.round(s/3600)+' h'}
+function upt(s){if(s==null||s<0)return '--';return Math.floor(s/86400)+'d '+Math.floor(s/3600)%24+'h '+Math.floor(s/60)%60+'m'}
+
+/* ---------- modal ---------- */
+function openModal(title,body,foot,wide){$('modalTitle').innerHTML=title;$('modalBody').innerHTML=body;$('modalFoot').innerHTML=foot||'<button type="button" class="btn" data-close="1">Close</button>';$('modalBox').className='owx-modal-box'+(wide?' wide':'');$('modal').hidden=false}
+function closeModal(){$('modal').hidden=true}
+
+/* ---------- navigation ---------- */
+function go(v){if(!['weather','radiosonde','settings'].includes(v))v='weather';view=v;
+ for(const s of document.querySelectorAll('.view'))s.hidden=s.id!='view-'+v;
+ for(const a of document.querySelectorAll('[data-go]'))a.classList.toggle('cur',a.dataset.go==v);
+ if(location.hash!='#'+v)history.replaceState(null,'','#'+v);
+ if(v=='radiosonde'){initMap();pollRadiosonde()}
+ if(v=='settings'){loadCfg();pollRadiosonde()}
+ if(v=='weather')drawChart()}
+window.addEventListener('hashchange',()=>go(location.hash.slice(1)));
+document.addEventListener('click',e=>{
+ const t=e.target;if(!t.closest)return;
+ const dd=t.closest('.owx-dd');
+ for(const d of document.querySelectorAll('.owx-dd'))if(d!==dd)d.classList.remove('open');
+ if(dd&&t.closest('.btn-owx')){dd.classList.toggle('open');return}
+ const g=t.closest('[data-go]');if(g){e.preventDefault();if(dd)dd.classList.remove('open');go(g.dataset.go);return}
+ const a=t.closest('[data-act]');if(a){e.preventDefault();if(dd)dd.classList.remove('open');action(a.dataset.act);return}
+ if(t.closest('[data-close]'))closeModal();
+});
+document.addEventListener('keydown',e=>{if(e.key=='Escape')closeModal()});
+
+async function action(a){
+ if(a=='refresh'){try{await api('/api/refresh',{method:'POST'});toast('Refreshing weather and radiosondes...');setTimeout(()=>{pollStatus();pollRadiosonde()},3000)}catch(e){toast('Error: '+e.message,true)}}
+ else if(a=='reboot'){openModal(icon('power')+' Reboot','<p>Restart the weather station now? The web panel is gone for about 15 seconds.</p>','<button class="btn" data-close="1">Cancel</button><button class="btn btn-danger" onclick="doReboot()">'+icon('power')+' Reboot</button>')}
+ else if(a=='yaml')openYaml();
+ else if(a=='screen'){const w=window.open('screen.html','owxscreen','width=720,height=480');if(!w)location.href='screen.html'}
+ else if(a=='about')openAbout();
+}
+async function doReboot(){closeModal();try{await api('/api/reboot',{method:'POST'})}catch(e){}toast('Rebooting...');setTimeout(()=>location.reload(),15000)}
+
+/* ---------- config.yaml ---------- */
+async function openYaml(){
+ openModal(icon('file')+' config.yaml','<textarea id="yamlText" spellcheck="false">Loading...</textarea><div class="hint">Saved to the device and applied immediately. Unknown keys are ignored; missing keys use defaults.</div>',
+  '<span class="note"><a href="/config.yaml" download="config.yaml">'+icon('down')+' Download</a></span><button class="btn" data-close="1">Close</button><button class="btn btn-primary" onclick="saveYaml()">Save config.yaml</button>',true);
+ try{$('yamlText').value=await (await api('/config.yaml')).text()}catch(e){$('yamlText').value='# '+e.message}
+}
+async function saveYaml(){
+ try{const r=await (await api('/api/yaml',{method:'POST',headers:{'Content-Type':'text/plain'},body:$('yamlText').value})).json();
+  if(r.ok){toast('config.yaml saved');closeModal();CFG=null;if(view=='settings')loadCfg()}else toast('Error: '+r.error,true)}catch(e){toast('Error: '+e.message,true)}
+}
+
+/* ---------- about ---------- */
+function openAbout(){
+ const s=ST||{},so=s.sonde||{};
+ openModal(icon('info')+' About OpenWX Weather Station',
+  '<div class="about-logo"><span class="navbar-brand"><span class="openwx-open">Open</span><span class="openwx-wx">WX</span><span class="openwx-mark"><svg viewBox="0 0 26 22"><g fill="none" stroke="#4DA6FF" stroke-width="2.8" stroke-linecap="round"><path d="M2 8a16 16 0 0 1 22 0"/><path d="M6 12a10 10 0 0 1 14 0"/><path d="M9.8 15.8a4.5 4.5 0 0 1 6.4 0"/></g><circle cx="13" cy="19.5" r="2.1" fill="#4DA6FF"/></svg></span><span class="openwx-open">Station</span></span><div class="tag">Weather &amp; radiosonde display for the LilyGO T-Display S3</div></div>'+
+  '<dl class="kv">'+
+  '<dt>Firmware</dt><dd>OpenWX Weather Station v'+esc(s.fw||'--')+'</dd>'+
+  '<dt>Hardware</dt><dd>LilyGO T-Display S3 &middot; ESP32-S3R8, 16 MB flash, 8 MB PSRAM</dd>'+
+  '<dt>Display</dt><dd>1.9" ST7789, 320 &times; 170, 8-bit parallel</dd>'+
+  '<dt>Weather</dt><dd>Open-Meteo.com &middot; '+esc(s.location||'--')+'</dd>'+
+  '<dt>Receivers</dt><dd>'+(so.rx_total?so.rx_online+' of '+so.rx_total+' online':'none configured')+' &middot; OpenWXSDR / OpenWXTTGO / OpenWXDeck</dd>'+
+  '<dt>Station</dt><dd>'+esc(s.hostname||'--')+'.local</dd>'+
+  '<dt>Address</dt><dd>'+esc(s.ip||'--')+' &middot; '+esc(s.ssid||'')+(s.rssi!=null?' ('+s.rssi+' dBm)':'')+'</dd>'+
+  '<dt>Uptime</dt><dd>'+upt(s.uptime)+'</dd>'+
+  '</dl>'+
+  '<p class="hint" style="margin-top:16px;font-size:12.5px;line-height:1.55">Part of the OpenWX family, alongside OpenWXSDR, OpenWXTTGO and OpenWXDeck. &copy; DL2MF@darc.de. '+
+  'Based on the T-Display S3 weather station by Volos Projects. Weather data from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0); map tiles from OpenStreetMap; map by Leaflet.</p>');
+}
+
+/* ---------- status (weather + system) ---------- */
+/* sun and moon (sun: same method as SunCalc by V. Agafonkin, BSD-2) */
+function sunTimes(date,lat,lon){
+ const rad=Math.PI/180,dayMs=864e5,J1970=2440588,J2000=2451545,toJ=d=>d.valueOf()/dayMs-.5+J1970,fromJ=j=>new Date((j+.5-J1970)*dayMs);
+ const lw=-lon*rad,phi=lat*rad,d=toJ(date)-J2000,n=Math.round(d-.0009-lw/(2*Math.PI)),ds=.0009+lw/(2*Math.PI)+n;
+ const M=rad*(357.5291+.98560028*ds),C=rad*(1.9148*Math.sin(M)+.02*Math.sin(2*M)+.0003*Math.sin(3*M)),L=M+C+rad*102.9372+Math.PI;
+ const dec=Math.asin(Math.sin(L)*Math.sin(rad*23.4397)),Jnoon=J2000+ds+.0053*Math.sin(M)-.0069*Math.sin(2*L);
+ const cw=(Math.sin(-.833*rad)-Math.sin(phi)*Math.sin(dec))/(Math.cos(phi)*Math.cos(dec));
+ if(cw<-1)return{polar:'day'};if(cw>1)return{polar:'night'};
+ const w=Math.acos(cw),Jset=J2000+.0009+(w+lw)/(2*Math.PI)+n+.0053*Math.sin(M)-.0069*Math.sin(2*L);
+ return{rise:fromJ(Jnoon-(Jset-Jnoon)),set:fromJ(Jset)};
+}
+const SYN=29.530588853;
+function moonPhase(date){const jd=date.valueOf()/864e5+2440587.5;let p=((jd-2451550.1)/SYN)%1;if(p<0)p+=1;return p} // 0 new, .5 full
+function moonInfo(date){
+ const p=moonPhase(date),ill=(1-Math.cos(2*Math.PI*p))/2;
+ const names=['New moon','Waxing crescent','First quarter','Waxing gibbous','Full moon','Waning gibbous','Last quarter','Waning crescent'];
+ const name=names[Math.floor(p*8+.5)%8];
+ const dFull=((.5-p+1)%1)*SYN,dNew=((1-p)%1)*SYN;
+ return{p,ill,name,nextFull:new Date(date.valueOf()+dFull*864e5),nextNew:new Date(date.valueOf()+dNew*864e5)};
+}
+function moonSvg(p,south){ // lit part drawn with limb arc + terminator ellipse
+ const r=46,cx=50,cy=50,k=Math.cos(2*Math.PI*p),rx=Math.abs(k)*r,wax=p<.5;
+ const limb=wax?1:0,term=wax?(k>0?0:1):(k>0?1:0);
+ const lit=p<.02||p>.98?'':'<path d="M'+cx+' '+(cy-r)+'A'+r+' '+r+' 0 0 '+limb+' '+cx+' '+(cy+r)+'A'+rx+' '+r+' 0 0 '+term+' '+cx+' '+(cy-r)+'Z" fill="url(#mlit)"/>';
+ return '<svg viewBox="0 0 100 100"><defs><radialGradient id="mlit" cx="45%" cy="40%" r="65%"><stop offset="0" stop-color="#fffbe8"/><stop offset="1" stop-color="#e9dfb4"/></radialGradient></defs>'+
+  '<circle cx="50" cy="50" r="49" fill="rgba(255,244,200,.12)"/><g'+(south?' transform="translate(100 0) scale(-1 1)"':'')+'><circle cx="50" cy="50" r="46" fill="#3a4658"/>'+lit+'</g></svg>';
+}
+let NIGHT=false;
+function isNight(w,s){
+ if(w&&typeof w.is_day=='boolean')return !w.is_day;
+ if(s&&s.lat!=null){const t=sunTimes(new Date(),s.lat,s.lon);if(t.polar)return t.polar=='night';const n=new Date();return n<t.rise||n>t.set}
+ return false;
+}
+function wxIconHtml(c,night,south){
+ const moon=()=>moonSvg(moonPhase(new Date()),south);
+ if(night&&(c==0))return moon();
+ if(night&&(c==1||c==2))return moon()+'<span class="cloud">☁️</span>';
+ return wxIcon(c);
+}
+function wxIcon(c){if(c==null||c<0)return '☁️';if(c==0)return '☀️';if(c<=2)return '⛅';if(c==3)return '☁️';if(c==45||c==48)return '🌫️';if(c>=51&&c<=67||c>=80&&c<=82)return '🌧️';if(c>=71&&c<=77||c==85||c==86)return '❄️';if(c>=95)return '⛈️';return '☁️'}
+let clockBase=null;
+async function pollStatus(){
+ try{const s=await (await api('/api/status')).json();ST=s;
+  $('navVersion').textContent=(s.hostname||'')+' – v'+s.fw;
+  const t=s.time&&s.time.replace(' ','T');clockBase=t?{dev:new Date(t),at:Date.now()}:null;
+  renderWeather(s);renderSettingsStatus(s);
+ }catch(e){$('navVersion').textContent='offline?'}
+}
+function tick(){if(!clockBase)return;const d=new Date(clockBase.dev.getTime()+Date.now()-clockBase.at);$('wClock').textContent=d.toTimeString().slice(0,8)}
+setInterval(tick,1000);
+function hm(d){return d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false})}
+function renderWeather(s){
+ const w=s.weather||{},ok=w.valid,h=(w.history_hours||24)+' h',south=s.lat<0;
+ for(const e of document.querySelectorAll('.hlabel'))e.textContent=h;
+ NIGHT=isNight(w,s);
+ $('wIcon').innerHTML=wxIconHtml(ok?w.code:-1,NIGHT,south);
+ document.querySelector('.wx-hero').classList.toggle('day',!NIGHT);
+ if(s.lat!=null){const t=sunTimes(new Date(),s.lat,s.lon);
+  $('wSunTimes').innerHTML=t.polar?(t.polar=='day'?'Midnight sun':'Polar night'):'☀︎ sunrise <b>'+hm(t.rise)+'</b> &middot; sunset <b>'+hm(t.set)+'</b>'}
+ const mi=moonInfo(new Date()),dd=d=>d.toLocaleDateString([],{day:'numeric',month:'short'});
+ $('wMoonSvg').innerHTML=moonSvg(mi.p,south);$('wMoonName').textContent=mi.name;$('wMoonIll').textContent=Math.round(mi.ill*100)+' % illuminated';
+ $('wMoonNext').innerHTML=(mi.p<.5?'Full moon '+dd(mi.nextFull):'New moon '+dd(mi.nextNew));
+ $('wTemp').firstChild.nodeValue=ok?w.temperature.toFixed(1):'--';$('wUnit').innerHTML='&deg;'+(w.tunit||'C');
+ $('wCond').textContent=ok?w.condition:'No data yet';
+ $('wLoc').textContent=s.location||'--';$('wCoord').textContent=s.lat!=null?Number(s.lat).toFixed(4)+', '+Number(s.lon).toFixed(4):'';
+ $('wUpd').textContent=w.updated||'--';$('wNext').textContent=ago(s.next_update_s);
+ $('wHum').innerHTML=ok?Math.round(w.humidity)+'<small>%</small>':'--';
+ $('wPres').innerHTML=ok?Math.round(w.pressure)+'<small>hPa</small>':'--';$('wPresT').textContent=w.pressure_type=='surface'?'(surface)':'(MSL)';
+ $('wWind').innerHTML=ok?w.wind.toFixed(1)+'<small>'+esc(w.wunit)+'</small>':'--';
+ $('wMax').innerHTML=w.max!=null?w.max.toFixed(1)+'&deg;':'--';$('wMin').innerHTML=w.min!=null?w.min.toFixed(1)+'&deg;':'--';
+ const so=s.sonde||{};$('wSonde').innerHTML=so.enabled?(so.active+' active<div class="hint" style="font-size:12px">'+so.rx_online+'/'+so.rx_total+' receivers</div>'):'<span style="font-size:15px;color:#6c757d">not configured</span>';
+ if(view=='weather')drawChart();
+}
+function hourLabel(i,n){const now=new Date(clockBase?clockBase.dev.getTime():Date.now());return String(new Date(now.getTime()-(n-1-i)*3600e3).getHours()).padStart(2,'0')+':00'}
+// generic history chart: kind 'bar' | 'area' | 'line'
+function chart(svg,data,o){
+ const W=Math.max(260,svg.clientWidth||600),H=o.h||170;svg.setAttribute('viewBox','0 0 '+W+' '+H);
+ const v=data.map(x=>x==null?null:Number(x)),ok=v.filter(x=>x!=null);
+ if(!ok.length){svg.innerHTML='<text x="'+W/2+'" y="'+H/2+'" text-anchor="middle" fill="#6c757d" font-size="14">No history yet</text>';return null}
+ let mn=o.min!=null?o.min:Math.min(...ok),mx=o.max!=null?o.max:Math.max(...ok);
+ if(o.min==null||o.max==null){const span=Math.max(mx-mn,o.span||1),mid=(mx+mn)/2;mn=o.min!=null?o.min:mid-span/2-span*.12;mx=o.max!=null?o.max:mid+span/2+span*.12;if(o.zero&&mn<0)mn=0}
+ const L=o.left||40,R=10,T=10,B=24,n=v.length,X=i=>L+(W-L-R)*(i+.5)/n,Y=x=>T+(H-T-B)*(1-(x-mn)/(mx-mn));
+ let g='';const range=mx-mn,raw=range/4,mag=Math.pow(10,Math.floor(Math.log10(raw))),step=[1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw)||raw;
+ for(let t=Math.ceil(mn/step)*step;t<=mx+1e-9;t+=step)g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(t)+'" y2="'+Y(t)+'" stroke="#eef0f3"/><text x="'+(L-6)+'" y="'+(Y(t)+4)+'" text-anchor="end" font-size="11" fill="#6c757d">'+(+t.toFixed(step<1||step%1?1:0))+'</text>';
+ const every=W<420?6:(W<700?4:3);
+ v.forEach((x,i)=>{if((n-1-i)%every==0)g+='<text x="'+X(i)+'" y="'+(H-6)+'" text-anchor="middle" font-size="11" fill="#6c757d">'+hourLabel(i,n)+'</text>'});
+ const bw=(W-L-R)/n*.62;let body='';
+ if(o.kind=='bar'){v.forEach((x,i)=>{if(x==null)return;const y=Y(x),base=Y(Math.max(mn,0));body+='<rect x="'+(X(i)-bw/2)+'" y="'+Math.min(y,base)+'" width="'+bw+'" height="'+Math.abs(base-y)+'" rx="2" fill="'+(o.barColor?o.barColor(x,ok):o.color)+'"><title>'+hourLabel(i,n)+': '+x.toFixed(o.dec)+' '+o.unit+'</title></rect>'})}
+ let path='',first=-1,last=-1;v.forEach((x,i)=>{if(x==null)return;path+=(first<0?'M':'L')+X(i)+' '+Y(x);if(first<0)first=i;last=i});
+ if(o.kind=='area')body+='<path d="'+path+'L'+X(last)+' '+Y(mn)+'L'+X(first)+' '+Y(mn)+'Z" fill="'+o.color+'" opacity=".18"/>';
+ if(o.kind!='bar'||o.line)body+='<path d="'+path+'" fill="none" stroke="'+o.color+'" stroke-width="2.2" stroke-linejoin="round"/>';
+ if(o.dots)v.forEach((x,i)=>{if(x!=null)body+='<circle cx="'+X(i)+'" cy="'+Y(x)+'" r="3" fill="#fff" stroke="'+o.color+'" stroke-width="1.6"><title>'+hourLabel(i,n)+': '+x.toFixed(o.dec)+' '+o.unit+'</title></circle>'});
+ svg.innerHTML=g+body;
+ return{min:Math.min(...ok),max:Math.max(...ok),first:ok[0],last:ok[ok.length-1],vals:v};
+}
+function drawChart(){
+ const s=ST;if(!s)return;const w=s.weather||{},h=w.hist||[];
+ const tmax=h.length?Math.max(...h):0,tmin=h.length?Math.min(...h):0;
+ chart($('wxChart'),h,{h:250,kind:'bar',line:true,dots:true,color:'#3f84dd',unit:'°'+(w.tunit||'C'),dec:1,span:4,left:44,
+  barColor:x=>x==tmax?'#3f84dd':x==tmin?'#0d8a72':'#9cc3f0'});
+ const foot=(id,r,dec,unit)=>{$(id).innerHTML=r?'<span>min <b>'+r.min.toFixed(dec)+'</b> '+unit+'</span><span>max <b>'+r.max.toFixed(dec)+'</b> '+unit+'</span>':''};
+ const rh=chart($('gHum'),w.hist_hum||[],{kind:'area',color:'#20a4c9',unit:'%',dec:0,min:0,max:100});
+ foot('gHumFoot',rh,0,'%');$('gHumNow').textContent=w.valid?Math.round(w.humidity)+' %':'--';
+ const rp=chart($('gPres'),w.hist_pres||[],{kind:'line',color:'#6f42c1',unit:'hPa',dec:1,span:6,left:46,dots:false});
+ let trend='';if(rp){const vals=rp.vals.filter(x=>x!=null),d3=vals.length>3?vals[vals.length-1]-vals[vals.length-4]:0;trend=d3>1?' ↗':d3<-1?' ↘':' →';
+  $('gPresFoot').innerHTML='<span>min <b>'+rp.min.toFixed(0)+'</b></span><span>3 h trend <b>'+(d3>=0?'+':'')+d3.toFixed(1)+' hPa'+trend+'</b></span><span>max <b>'+rp.max.toFixed(0)+'</b></span>'}else $('gPresFoot').innerHTML='';
+ $('gPresNow').textContent=w.valid?Math.round(w.pressure)+' hPa'+trend:'--';
+ const wu=w.wunit||'m/s',rw=chart($('gWind'),w.hist_wind||[],{kind:'bar',color:'#17a589',unit:wu,dec:1,min:0,span:3,zero:true,
+  barColor:x=>x>=(wu=='mph'?24:10.8)?'#e8860c':x>=(wu=='mph'?12:5.5)?'#17a589':'#8fd6c6'});
+ foot('gWindFoot',rw,1,wu);$('gWindNow').textContent=w.valid?w.wind.toFixed(1)+' '+wu:'--';
+}
+function renderSettingsStatus(s){
+ const w=s.weather||{};
+ $('s_temp').textContent=w.valid?w.temperature.toFixed(1)+' °'+w.tunit:'--';
+ $('s_loc').textContent=s.location;$('s_cond').textContent=w.valid?w.condition:'-';
+ $('s_hum').textContent=w.valid?Math.round(w.humidity)+' %':'-';$('s_pres').textContent=w.valid?Math.round(w.pressure)+' hPa':'-';
+ $('s_wind').textContent=w.valid?w.wind.toFixed(1)+' '+w.wunit:'-';$('s_upd').textContent=w.updated||'-';
+ $('s_fw').textContent='v'+s.fw;$('s_wifi').textContent=s.ssid+' ('+s.rssi+' dBm)';$('s_ip').textContent=s.ip+' / '+s.hostname+'.local';
+ $('s_time').textContent=s.time;$('s_up').textContent=upt(s.uptime);$('s_err').textContent=s.error||'OK ('+s.updates+' weather updates)';
+ $('s_bat').textContent=Number(s.battery).toFixed(2)+' V';$('s_mem').textContent='heap '+s.heap+' kB, PSRAM '+s.psram+' kB';
+ const o=s.sonde||{};$('so_off').hidden=!!o.enabled;$('so_on').hidden=!o.enabled;
+ if(o.enabled){$('so_head').textContent=o.valid?fx(o.freq,3,' MHz')+'  '+(o.type||''):(o.error?'Receiver error':'No sonde yet');
+  $('so_ser').textContent=o.valid?o.serial:'-';$('so_site').textContent=o.launchsite||'--';$('so_gw').textContent=o.gateway||'-';
+  $('so_age').textContent=o.valid?ago(o.age_s):'-';$('so_cnt').textContent=o.active+' / '+o.total;
+  $('so_rx').textContent=o.rx_online+' of '+o.rx_total+' online'+(o.error?' · '+o.error:'')}
+}
+
+/* ---------- radiosonde monitor ---------- */
+const TYPE_COLOURS={'RS41':'#3f84dd','RS41-SGP':'#3f84dd','RS92':'#4DA6FF','RS92-SGP':'#4DA6FF','DFM':'#f59f00','DFM-06':'#f6a609','DFM-09':'#f59f00','DFM-17':'#e8860c','M10':'#43e97b','M20':'#38d9a9'};
+function typeCol(t){let s=String(t||'').toUpperCase().replace(/[\s_]+/g,'-').replace(/^DFM-?(\d)$/,'DFM-0$1').replace(/^DFM-?(\d\d)$/,'DFM-$1');return TYPE_COLOURS[s]||TYPE_COLOURS[s.split('-')[0]]||'#adb5bd'}
+function hState(v){v=String(v).toLowerCase();if(/(error|fail|disconn|unavail|offline|no network|no data|stopped|not )/.test(v))return 'err';if(/(idle|scan|search|disabled|no fix|connecting|unknown|unconfig|access point|built-in)/.test(v))return 'warn';return 'ok'}
+let map=null,mk={},tracks={},fitted=false,rxMk={},stMk=null;
+function initMap(){
+ if(map)return setTimeout(()=>map.invalidateSize(),50);
+ if(!window.L){$('noMap').hidden=false;return}
+ map=L.map('map',{zoomControl:true}).setView([ST&&ST.lat||52.5,ST&&ST.lon||13.4],8);
+ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
+ if(ST&&ST.lat!=null)stMk=L.circleMarker([ST.lat,ST.lon],{radius:6,color:'#222',weight:2,fillColor:'#F0F0F0',fillOpacity:1}).bindTooltip('Weather station: '+esc(ST.location)).addTo(map);
+ addHomeButton();
+}
+// Home button under the zoom control (Leaflet bar styling, like OpenWXDeck's LiveMap)
+function addHomeButton(){
+ const Home=L.Control.extend({options:{position:'topleft'},onAdd(){
+  const bar=L.DomUtil.create('div','leaflet-bar'),a=L.DomUtil.create('a','owx-mapbtn',bar);
+  a.href='#';a.id='homeBtn';a.title='Centre on the weather station';a.setAttribute('role','button');a.innerHTML=icon('home');
+  L.DomEvent.on(a,'click',e=>{L.DomEvent.stop(e);goHome()});L.DomEvent.disableClickPropagation(bar);return bar}});
+ map.addControl(new Home());
+}
+function goHome(){
+ if(!ST||ST.lat==null){toast('No station position - set latitude / longitude in Settings',true);return}
+ map.setView([ST.lat,ST.lon],Math.max(map.getZoom(),10));
+ if(stMk)stMk.openTooltip();
+}
+async function pollRadiosonde(){
+ if(view!='radiosonde'&&view!='settings')return;
+ try{RS=await (await api('/api/radiosonde')).json();if(view=='radiosonde')renderRadiosonde();if(view=='settings')renderRxList()}catch(e){$('rsBadge').textContent='Station offline';$('rsBadge').className='owx-status-badge warn'}
+}
+function sondeCard(s,active){
+ const col=typeCol(s.type),fresh=active&&s.age_s<=30;
+ const vv=s.vel_v==null?'--':(s.vel_v>0?'+':'')+s.vel_v.toFixed(1)+' m/s';
+ const ptu=[s.temp!=null?fx(s.temp,1,' °C'):null,s.humidity!=null?fx(s.humidity,0,' %'):null,s.pressure!=null?fx(s.pressure,s.pressure<100?1:0,' hPa'):null].filter(x=>x).join(' · ')||'--';
+ if(!active)return '<div class="sonde-card recent" data-serial="'+esc(s.serial)+'"><div class="sonde-header"><span class="sonde-serial">'+esc(s.serial)+'<span class="sonde-meta">'+fx(s.freq,3,' MHz')+'</span></span><span class="sonde-type" style="background:'+col+'">'+esc(s.type||'?')+'</span></div>'+
+  '<div class="sonde-data"><div class="data-item">'+icon('up')+'<span class="data-value">'+fx(s.alt,0,' m')+'</span></div><div class="data-item">'+icon('clock')+'<span class="data-value">'+ago(s.age_s)+' ago</span></div><div class="data-item">'+icon('server')+'<span class="data-value">'+esc(s.rx_last||'')+'</span></div>'+
+  (s.launchsite?'<div class="data-item wide">'+icon('pin')+'Launch <span class="data-value">'+esc(s.launchsite)+'</span></div>':'')+'</div></div>';
+ return '<div class="sonde-card'+(fresh?' fresh':'')+'" data-serial="'+esc(s.serial)+'"><div class="sonde-header"><span class="sonde-serial">'+esc(s.serial)+'<span class="sonde-meta">'+ago(s.age_s)+' ago</span></span><span class="sonde-type" style="background:'+col+'">'+esc(s.type||'?')+'</span></div>'+
+  '<div class="sonde-data">'+
+  '<div class="data-item">'+icon('rss')+'<span class="data-value">'+fx(s.freq,3)+'</span> MHz</div>'+
+  '<div class="data-item">'+icon('up')+'<span class="data-value">'+fx(s.alt,0,' m')+'</span></div>'+
+  '<div class="data-item">'+icon(s.vel_v<0?'down':'up')+'<span class="data-value">'+vv+'</span></div>'+
+  '<div class="data-item half">'+icon('pin')+'<span class="data-value">'+(s.lat!=null?s.lat.toFixed(5)+', '+s.lon.toFixed(5):'--')+'</span></div>'+
+  '<div class="data-item">'+icon('pulse')+'<span class="data-value">'+fx(s.rssi,0,' dBm')+'</span></div>'+
+  '<div class="data-item half">'+icon('temp')+'<span class="data-value">'+ptu+'</span></div>'+
+  '<div class="data-item">'+icon('gauge')+'<span class="data-value">'+fx(s.batt,2,' V')+'</span></div>'+
+  (s.launchsite?'<div class="data-item wide">'+icon('balloon')+'Launch site <span class="data-value">'+esc(s.launchsite)+'</span></div>':'')+
+  '</div><div class="sonde-gateway">'+icon('server')+'<span>Heard by '+(s.rx||[]).map(n=>'<span class="gw-name">'+esc(n)+'</span>').join(', ')+'</span></div></div>';
+}
+function renderRadiosonde(){
+ const r=RS||{},rx=r.receivers||[],so=r.sondes||[],max=r.max_age_s||600;
+ const on=rx.filter(x=>x.online).length;
+ const act=so.filter(s=>s.age_s<=max).sort((a,b)=>a.age_s-b.age_s),rec=so.filter(s=>s.age_s>max).sort((a,b)=>a.age_s-b.age_s);
+ $('stActive').textContent=act.length;$('stTotal').textContent=so.length;$('stRx').textContent=on+'/'+rx.length;
+ const fq=[...new Set(act.filter(s=>s.freq!=null).map(s=>s.freq.toFixed(3)))].sort();$('stFreq').innerHTML=fq.length?fq.map(f=>'<div>'+f+' MHz</div>').join(''):'&ndash;';
+ $('cntActive').textContent=act.length||'';$('cntRecent').textContent=rec.length||'';
+ const b=$('rsBadge');
+ if(!r.enabled||!rx.length){b.textContent='No receivers configured';b.className='owx-status-badge warn'}
+ else{b.textContent=on+'/'+rx.length+' receivers online · '+act.length+' active';b.className='owx-status-badge '+(on==rx.length?'ok':'warn')}
+ $('activeList').innerHTML=act.length?act.map(s=>sondeCard(s,true)).join(''):'<div class="no-sondes">'+(rx.length?'Waiting for a radiosonde&hellip;':'Add receivers under System &rsaquo; Settings')+'</div>';
+ $('recentList').innerHTML=rec.length?rec.map(s=>sondeCard(s,false)).join(''):'<div class="no-sondes">Nothing in the last 24 h</div>';
+ // health
+ const st=ST||{};let hh='<div class="hrx"><div class="hrx-head"><span class="ind '+((st.error)?'warn':'ok')+'"></span>This display<span class="st">'+esc(st.hostname||'')+'</span></div><div class="hrx-items">'+
+  hItem('wifi',st.rssi!=null?'connected ('+st.rssi+' dBm)':'--')+hItem('weather api',st.error?st.error:'ok')+hItem('heap',(st.heap||'--')+' kB'+(st.heap_internal!=null?' (int. '+st.heap_internal+')':''))+hItem('wifi recoveries',String(st.wifi_recoveries||0)+(st.wifi_recoveries?' (check log)':''))+hItem('uptime',upt(st.uptime))+'</div></div>';
+ for(const x of rx){const s=!x.enabled?'warn':x.online?'ok':x.polled?'err':'warn';
+  const txt=!x.enabled?'disabled':x.online?'online · '+x.latency_ms+' ms':x.polled?(x.error||'offline'):'waiting';
+  let items='';try{for(const [k,v] of (x.health||[]))items+=hItem(k,v)}catch(e){}
+  hh+='<div class="hrx"><div class="hrx-head"><span class="ind '+s+'"></span>'+esc(x.name)+' <span class="hint" style="margin:0;font-weight:400">'+esc(SRC[x.source]||x.source)+'</span><span class="st" style="color:'+(s=='ok'?'#28a745':s=='err'?'#dc3545':'#c2660a')+'">'+esc(txt)+'</span></div>'+(items?'<div class="hrx-items">'+items+'</div>':'')+'</div>'}
+ $('healthList').innerHTML=hh;
+ // receiver info
+ $('rxInfo').innerHTML=rx.length?'<table class="rx-table"><tr><th>Receiver</th><th>Version</th><th>Uptime</th><th>Frames</th></tr>'+rx.map(x=>{const i=x.info||{};
+  return '<tr><td><span class="rx-dev"><span class="ind '+(x.online?'ok':'err')+'"></span>'+esc(x.name)+'</span><span class="sub">'+esc(SRC[x.source]||x.source)+' &middot; '+esc(x.host)+':'+x.port+'</span>'+(i.hardware?'<span class="sub">'+esc(i.hardware)+(i.antenna?' &middot; '+esc(i.antenna):'')+'</span>':'')+(i.freqs?'<span class="sub">'+esc(i.freqs)+' MHz</span>':'')+'</td>'+
+   '<td>'+esc(i.version||'--')+(x.source=='openwxsdr'&&x.compact==1?'<span class="sub" style="color:#28a745">compact API ('+x.answer_kb+' kB)</span>':'')+(x.source=='openwxsdr'&&x.compact==0?'<span class="sub" style="color:#c2660a" title="Update OpenWXSDR for /api/sondes?path=0">full answer ('+x.answer_kb+' kB)</span>':'')+'</td><td>'+upt(i.uptime_s)+(i.cpu!=null||i.mem!=null?'<span class="sub">CPU '+fx(i.cpu,0,'%')+' &middot; RAM '+fx(i.mem,0,'%')+'</span>':'')+'</td><td>'+(i.frames>=0?i.frames:'--')+'<span class="sub">'+x.sondes+' listed</span></td></tr>'}).join('')+'</table>':'<div class="no-sondes">No receivers configured</div>';
+ renderMap(act,rec,rx);
+}
+const HLABEL={rtlsdr:'Radio',radio:'Radio',decoder_manager:'Decoder',decoder:'Decoder',mqtt:'MQTT',sondehub:'SondeHub',openwx:'OpenWX upload',wifi:'WiFi',network:'Network',ephemeris:'Ephemeris',local_gps:'GPS',storage:'Storage',webui_assets:'Web UI',channel_list:'Channels','weather api':'Weather API',heap:'Heap','wifi recoveries':'WiFi recoveries',uptime:'Uptime',error:'Error'};
+function hItem(k,v){const lbl=HLABEL[k]||HLABEL[k.replace(/ /g,'_')]||(k.charAt(0).toUpperCase()+k.slice(1).replace(/_/g,' '));return '<div class="health-item"><span class="health-label">'+esc(lbl)+'</span><span class="health-value"><span class="ind '+hState(v)+'"></span>'+esc(v)+'</span></div>'}
+function renderMap(act,rec,rx){
+ if(!map)return;const seen={},pts=[];
+ for(const x of rx){const i=x.info||{};if(i.lat==null)continue;const k='rx'+x.idx;pts.push([i.lat,i.lon]);
+  if(!rxMk[k])rxMk[k]=L.circleMarker([i.lat,i.lon],{radius:7,color:'#fff',weight:2,fillColor:'#222',fillOpacity:1}).addTo(map);
+  rxMk[k].setLatLng([i.lat,i.lon]).setStyle({fillColor:x.online?'#222':'#dc3545'}).bindTooltip('<b>'+esc(x.name)+'</b><br>'+esc(SRC[x.source]||''));}
+ for(const s of act.concat(rec)){if(s.lat==null)continue;seen[s.serial]=1;const p=[s.lat,s.lon],a=act.includes(s);pts.push(p);
+  const tr=tracks[s.serial]||(tracks[s.serial]={pts:[],line:null});const last=tr.pts[tr.pts.length-1];
+  if(!last||last[0]!=p[0]||last[1]!=p[1])tr.pts.push(p);
+  if(!tr.line)tr.line=L.polyline(tr.pts,{color:typeCol(s.type),weight:3,opacity:.75}).addTo(map);else tr.line.setLatLngs(tr.pts);
+  const html='<div class="sonde-pop"><b>'+esc(s.serial)+'</b> '+esc(s.type)+'<br>'+fx(s.freq,3,' MHz')+' &middot; '+fx(s.alt,0,' m')+' &middot; '+(s.vel_v!=null?(s.vel_v>0?'+':'')+s.vel_v.toFixed(1)+' m/s':'--')+'<br>'+(s.launchsite?'Launch: '+esc(s.launchsite)+'<br>':'')+ago(s.age_s)+' ago &middot; '+esc(s.rx_last)+'</div>';
+  if(!mk[s.serial])mk[s.serial]=L.circleMarker(p,{radius:8,weight:2,color:'#fff'}).addTo(map).bindPopup(html);
+  mk[s.serial].setLatLng(p).setStyle({fillColor:a?typeCol(s.type):'#adb5bd',fillOpacity:a?1:.8}).setPopupContent(html);
+  mk[s.serial].bindTooltip(esc(s.serial)+' '+fx(s.alt,0,' m'),{permanent:a,direction:'right',offset:[8,0]});}
+ for(const k in mk)if(!seen[k]){map.removeLayer(mk[k]);delete mk[k];if(tracks[k]&&tracks[k].line)map.removeLayer(tracks[k].line);delete tracks[k]}
+ if(!fitted&&pts.length){fitted=true;if(ST&&ST.lat!=null)pts.push([ST.lat,ST.lon]);map.fitBounds(pts,{padding:[40,40],maxZoom:10})}
+}
+document.addEventListener('click',e=>{const c=e.target.closest&&e.target.closest('.sonde-card');if(!c||!map)return;const m=mk[c.dataset.serial];if(m){map.setView(m.getLatLng(),Math.max(map.getZoom(),10));m.openPopup()}});
+
+/* ---------- settings ---------- */
+const RXF=['enabled','source','host','port','name','user','password'];
+async function loadCfg(){
+ const c=await (await api('/api/config')).json();CFG=c;
+ const h=[];for(let i=1;i<=MAXRX;i++)for(const f of RXF)h.push('<input type="hidden" name="rx'+i+'.'+f+'">');$('rxHidden').innerHTML=h.join('');
+ for(const el of F.elements){if(!el.name||el.type=='checkbox')continue;if(c[el.name]!==undefined)el.value=String(c[el.name]).replace(/^\[|\]$/g,'')}
+ $('bv').textContent=F.elements['display.brightness'].value;
+ const ws=String(F.elements['display.weather_screens'].value||'').split(/[ ,]+/);
+ for(const c of document.querySelectorAll('.wxsc'))c.checked=ws.includes(c.value);
+ $('bootsc').checked=String(F.elements['display.boot_screen'].value)!='false';
+ $('infosc').checked=String(F.elements['display.info_screen'].value)!='false';
+ $('appw').textContent=c['wifi.ap_password_set']?'(set)':'(open AP)';$('webpw').textContent=c['web.password_set']?'(set)':'(none)';
+ renderRxList();
+}
+function rxSlot(i){const g=f=>F.elements['rx'+i+'.'+f];return{i,enabled:g('enabled').value!='false',source:g('source').value||'openwxsdr',host:g('host').value,port:+g('port').value||0,name:g('name').value,user:g('user').value,pwset:!!(CFG&&CFG['rx'+i+'.password_set'])}}
+function wxsSync(){F.elements['display.weather_screens'].value=[...document.querySelectorAll('.wxsc')].filter(c=>c.checked).map(c=>c.value).join(', ');F.elements['display.boot_screen'].value=$('bootsc').checked?'true':'false';F.elements['display.info_screen'].value=$('infosc').checked?'true':'false'}
+function renderRxList(){
+ if(!CFG||!F.elements['rx1.host'])return;
+ const live={};for(const x of (RS&&RS.receivers)||[])live[x.idx]=x;
+ let h='',n=0;
+ for(let i=1;i<=MAXRX;i++){const r=rxSlot(i);if(!r.host)continue;n++;const l=live[i];
+  const st=!r.enabled?'warn':l?(l.online?'ok':l.polled?'err':'warn'):'';
+  const nm=r.name||(l&&l.name)||r.host;
+  h+='<div class="rxl-item"><span class="ind '+st+'"></span><div><div class="nm">'+esc(nm)+'</div><div class="sub">'+esc(SRC[r.source])+' &middot; '+esc(r.host)+':'+(r.port||(r.source=='openwxsdr'?5000:80))+(r.enabled?'':' &middot; disabled')+(l&&!l.online&&l.error?' &middot; '+esc(l.error):'')+'</div></div><div class="acts"><button type="button" class="btn btn-sm" onclick="editRx('+i+')">Edit</button><button type="button" class="btn btn-sm btn-danger" onclick="removeRx('+i+')">&times;</button></div></div>'}
+ $('rxList').innerHTML=(n&&F.elements['sonde.enabled'].value=='false'?'<div class="rxl-empty" style="color:#c2660a">Radiosonde page is <b>disabled</b> - receivers are not polled. Set "Radiosonde page" to Enabled and save.</div>':'')+(h||'<div class="rxl-empty">No receivers yet</div>');$('rxAdd').disabled=n>=MAXRX;
+}
+function editRx(i){
+ if(i<0){for(let k=1;k<=MAXRX;k++)if(!F.elements['rx'+k+'.host'].value){i=k;break}if(i<0)return toast('Maximum of 10 receivers',true)}
+ const r=rxSlot(i),isNew=!r.host;
+ openModal(icon('server')+' Receiver '+i,
+  '<div class="row"><div><label>Receiver type</label><select id="e_source" onchange="eHint()"><option value="openwxsdr">OpenWXSDR</option><option value="openwxttgo">OpenWXTTGO</option><option value="openwxdeck">OpenWXDeck</option></select></div>'+
+  '<div><label>Status</label><select id="e_enabled"><option value="true">Enabled</option><option value="false">Disabled</option></select></div></div>'+
+  '<div class="row" style="grid-template-columns:2fr 1fr"><div><label>Host / IP</label><input id="e_host" placeholder="192.168.1.50 or openwxsdr.local"></div><div><label>Port <span id="e_ph"></span></label><input id="e_port" type="number" min="0" max="65535"></div></div>'+
+  '<label>Name (empty = callsign reported by the receiver)</label><input id="e_name" maxlength="30">'+
+  '<div class="row"><div><label>User (optional)</label><input id="e_user" autocomplete="off"></div><div><label>Password '+(r.pwset?'(set)':'')+'</label><input id="e_pw" type="password" placeholder="'+(r.pwset?'leave empty to keep':'')+'" autocomplete="new-password"></div></div>'+
+  '<div class="hint" style="margin-top:12px">OpenWXSDR: /api/sondes, /api/gateway (port 5000) &middot; OpenWXTTGO: /api/sondes, /live.json &middot; OpenWXDeck: /api/status, /api/config</div>'+
+  '<div class="hint" id="e_res" style="margin-top:10px;font-size:13px"></div>',
+  '<button class="btn" onclick="testRx('+i+')">'+icon('pulse')+' Test</button><button class="btn" data-close="1">Cancel</button><button class="btn btn-primary" onclick="applyRx('+i+')">'+(isNew?'Add':'Apply')+'</button>');
+ $('e_source').value=r.source;$('e_enabled').value=r.enabled?'true':'false';$('e_host').value=r.host;$('e_port').value=r.port||0;$('e_name').value=r.name;$('e_user').value=r.user;eHint();
+}
+function eHint(){$('e_ph').textContent='(0 = '+($('e_source').value=='openwxsdr'?5000:80)+')'}
+async function testRx(i){
+ const q=new URLSearchParams({slot:i,source:$('e_source').value,host:$('e_host').value.trim(),port:$('e_port').value||0,user:$('e_user').value,password:$('e_pw').value});
+ $('e_res').textContent='The display is asking the receiver...';
+ try{const r=await (await api('/api/sondetest?'+q)).json();
+  $('e_res').innerHTML=r.ok?'<span style="color:#28a745;font-weight:600">OK</span> in '+r.ms+' ms &middot; '+(r.name?esc(r.name)+' &middot; ':'')+(r.version?esc(r.version)+' &middot; ':'')+r.count+' sonde(s)'+(r.serial?', newest '+esc(r.serial)+' '+esc(r.type):''):'<span style="color:#dc3545;font-weight:600">Failed:</span> '+esc(r.error)}
+ catch(e){$('e_res').textContent='Error: '+e.message}
+}
+function applyRx(i){
+ const host=$('e_host').value.trim();if(!host)return toast('Enter a host or IP',true);
+ const s=(f,v)=>F.elements['rx'+i+'.'+f].value=v;
+ s('enabled',$('e_enabled').value);s('source',$('e_source').value);s('host',host);s('port',$('e_port').value||0);s('name',$('e_name').value.trim());s('user',$('e_user').value.trim());s('password',$('e_pw').value);
+ closeModal();
+ const en=F.elements['sonde.enabled'];if(en&&en.value=='false'){en.value='true';toast('Receiver '+i+' changed, radiosonde page switched on - press Save settings')}
+ else toast('Receiver '+i+' changed - press Save settings');renderRxList();
+}
+function removeRx(i){for(const f of RXF)F.elements['rx'+i+'.'+f].value=f=='enabled'?'true':f=='source'?'openwxsdr':f=='port'?'0':'';renderRxList();toast('Receiver '+i+' removed - press Save settings')}
+async function saveSettings(e){
+ e.preventDefault();
+ const body=new URLSearchParams(new FormData(F));
+ try{const r=await (await api('/api/config',{method:'POST',body})).json();
+  toast(r.ok?(r.restart?'Saved - reboot to apply hostname / web changes':'Saved and applied'):'Saving failed',!r.ok);
+  F.elements['wifi.ap_password'].value='';F.elements['web.password'].value='';await loadCfg();setTimeout(()=>{pollStatus();pollRadiosonde()},1500)}
+ catch(err){toast('Error: '+err.message,true)}
+}
+async function findPlace(){
+ const q=$('q').value.trim();if(!q)return;$('results').textContent='Searching...';
+ try{const d=await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=6&format=json&name='+encodeURIComponent(q))).json();
+  $('results').textContent='';if(!d.results){$('results').textContent='No match';return}
+  for(const p of d.results){const b=document.createElement('button');b.type='button';
+   b.textContent=p.name+(p.admin1?', '+p.admin1:'')+(p.country?' ('+p.country+')':'')+'  '+p.latitude.toFixed(4)+', '+p.longitude.toFixed(4);
+   b.onclick=()=>{F.elements['location.name'].value=p.name.slice(0,20);F.elements['location.latitude'].value=p.latitude.toFixed(4);F.elements['location.longitude'].value=p.longitude.toFixed(4);$('results').textContent='Selected - press "Save settings"'};
+   $('results').appendChild(b)}}
+ catch(err){$('results').textContent='Search needs internet access in this browser'}
+}
+
+/* ---------- start ---------- */
+pollStatus().then(()=>go(location.hash.slice(1)||'weather'));
+setInterval(pollStatus,5000);
+setInterval(pollRadiosonde,5000);
+window.addEventListener('resize',()=>{if(view=='weather')drawChart()});
+</script>
+</body>
+</html>

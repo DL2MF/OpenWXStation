@@ -63,7 +63,7 @@ All settings live in `OpenWXStation/data/config.yaml`: location (name, latitude,
 units, pressure type, update/retry intervals, graph length, time zone (POSIX TZ with automatic DST), NTP server,
 display rotation/brightness/night dimming, and WiFi portal settings.
 
-1. Edit `OpenWXStation/data/config.yaml`
+1. Copy `OpenWXStation/data/config.yaml.example` to `OpenWXStation/data/config.yaml` and edit it (`config.yaml` is ignored by git, so your settings stay private)
 2. PlatformIO → *Platform* → **Upload Filesystem Image** (`pio run -t uploadfs`) – only needed when the config changes
 3. Restart the board. The serial log prints every loaded key (`[CFG] ...`).
 
@@ -71,10 +71,14 @@ If SPIFFS is empty or the file is missing, built-in defaults are used and the st
 Partition table: `partitions.csv` (2 × 6.25 MB app, 3.4 MB SPIFFS, core dump).
 
 ## Buttons
-| Button | Short press | Long press |
+| Button | Short press | Hold |
 |---|---|---|
-| BOOT (GPIO0, button 1) | Next page: weather → radiosonde → system info | 3 s: open WiFi setup portal |
-| KEY (GPIO14, button 2) | Refresh weather + radiosondes now | 1 s: next brightness level |
+| KEY (GPIO14, button 1) | Next page: weather 1–4 → radiosonde → system info → boot screen | 2 s + release: next brightness level · 5 s: toggle time 5 s ↔ 10 s (saved) |
+| BOOT (GPIO0, button 2) | Refresh weather + radiosondes now | 3 s: open WiFi setup portal |
+
+Pages 2–4, the system info page and the boot screen can be switched off (`display.weather_screens`, `display.info_screen`, `display.boot_screen`).
+Radiosondes heard in the last 24 h are kept in SPIFFS `/lastheard.txt` (written at most every 5 min and before a reboot), so the summary page is filled again right after a restart.
+`display.toggle_s` (default 5) sets how long each radiosonde stays on screen; the summary table stays 3 s longer.
 
 Hold **BOOT** while the board starts to erase the stored WiFi credentials.
 The info page shows WiFi/RSSI, IP, last update, errors, uptime, battery voltage, memory and config status.
@@ -113,8 +117,16 @@ Unreachable receivers are retried every 60 s.
   **Refresh**, **config.yaml** (editor + download), **Reboot**
 - **About**
 
-The page source is `web/index.html`. PlatformIO embeds it (gzip) into `OpenWXStation/webpage.h` before every build
+The page source is `web/index.html`. PlatformIO embeds it (gzip) into `OpenWXStation/src/webpage.h` before every build
 via `tools/embed_web.py`; with the Arduino IDE run `python tools/embed_web.py` after editing.
 
 **Note:** *Upload Filesystem Image* replaces `config.yaml` on the device, including everything saved in the web panel.
 Use it for a fresh setup only; otherwise download the current file via System → config.yaml first.
+
+## Changes
+See [CHANGELOG.md](CHANGELOG.md).
+
+## Credits
+- Original weather station and display fonts: [Volos Projects](https://github.com/VolosR/tDisplayS3WeatherStation)
+- Weather data: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0)
+- Map: [Leaflet](https://leafletjs.com/) and [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors
